@@ -246,8 +246,9 @@ final class NovelStore: ObservableObject {
         func normal(_ s: String) -> String { s.components(separatedBy: .whitespacesAndNewlines).joined() }
         let title = old.chapters.indices.contains(progress.chapter) ? normal(old.chapters[progress.chapter].title) : ""
         let index = new.chapters.firstIndex { !title.isEmpty && normal($0.title) == title } ?? min(progress.chapter, new.chapters.count - 1)
-        // Chapter bodies differ between sources: preserve the chapter, start at its beginning.
-        record(new, chapter: index, offset: 0)
+        let audioSec = (old.isMediaSource || new.isMediaSource) ? progress.audioPositionSec : nil
+        // Chapter bodies differ between sources: preserve the chapter, and keep audio offset for media books.
+        record(new, chapter: index, offset: 0, audioPositionSec: audioSec)
     }
 
     /// Adds a book found through a 书源 (or returns the one already on the shelf).

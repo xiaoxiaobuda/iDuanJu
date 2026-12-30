@@ -178,4 +178,69 @@ final class PluginNovelTests: XCTestCase {
         XCTAssertNil(store.webBook(source: "plugin:\(pluginID)", url: item.id))
         store.reloadFromDefaults()
     }
+
+    @MainActor func testDetailActionLabelsReflectSavedProgress() {
+        XCTAssertEqual(NovelWebDetailView.actionLabel(bookSourceType: 1, hasProgress: false), "开始收听")
+        XCTAssertEqual(NovelWebDetailView.actionLabel(bookSourceType: 1, hasProgress: true), "继续收听")
+        XCTAssertEqual(NovelWebDetailView.actionLabel(bookSourceType: 4, hasProgress: false), "开始观看")
+        XCTAssertEqual(NovelWebDetailView.actionLabel(bookSourceType: 4, hasProgress: true), "继续观看")
+        XCTAssertEqual(NovelWebDetailView.actionLabel(bookSourceType: nil, hasProgress: false), "开始阅读")
+        XCTAssertEqual(NovelWebDetailView.actionLabel(bookSourceType: 0, hasProgress: true), "继续阅读")
+
+        XCTAssertEqual(PluginNovelDetailView.listenActionLabel(hasProgress: false), "听书")
+        XCTAssertEqual(PluginNovelDetailView.listenActionLabel(hasProgress: true), "继续收听")
+    }
+
+    @MainActor func testMediaDetailResumePreservesChapterAndAudioPositionAcrossTocFallbackAndSourceTransfer() {
+        let store = NovelStore.shared
+        store.reloadFromDefaults()
+
+        var srcA = LegadoSource(bookSourceUrl: "https://audio-a.test/" + UUID().uuidString, bookSourceName: "听书A", searchUrl: "/s")
+        srcA.bookSourceType = 1
+        var srcB = LegadoSource(bookSourceUrl: "https://audio-b.test/" + UUID().uuidString, bookSourceName: "听书B", searchUrl: "/s")
+        srcB.bookSourceType = 1
+        LegadoSourceStore.shared.add([srcA, srcB])
+
+        let tocA = (1...6).map { LegadoChapter(title: "第\($0)章", url: srcA.id + "/\($0)") }
+        let tocB = (1...6).map { LegadoChapter(title: "第\($0)章", url: srcB.id + "/\($0)") }
+        let itemA = LegadoSearchItem(name: "有声测试", author: "主播", kind: "", intro: "", cover: "", latest: "", bookURL: srcA.id + "/b1", sourceURL: srcA.id, sourceName: srcA.bookSourceName)
+        let itemB = LegadoSearchItem(name: "有声测试", author: "主播", kind: "", intro: "", cover: "", latest: "", bookURL: srcB.id + "/b1", sourceURL: srcB.id, sourceName: srcB.bookSourceName)
+
+        let bookA = store.addWeb(itemA, info: nil, toc: tocA)
+        let bookB = store.addWeb(itemB, info: nil, toc: tocB)
+        defer {
+            store.remove(bookA)
+            store.remove(bookB)
+            LegadoSourceStore.shared.remove([srcA.id, srcB.id])
+            store.reloadFromDefaults()
+        }
+
+        store.record(bookA, chapter: 4, offset: 0, audioPositionSec: 150)
+
+        // When toc has not finished loading yet, fall back to shelfBook.legadoChapters and keep chapter + audio offset.
+        let resumed = NovelWebDetailView.mediaResumeState(
+            chapters: [],
+            shelfBook: bookA,
+            progress: store.progress[bookA.id],
+            requestedChapter: nil
+        )
+        XCTAssertEqual(resumed.chapters.count, 6)
+        XCTAssertEqual(resumed.startIndex, 4)
+        XCTAssertEqual(resumed.startPositionSec, 150, accuracy: 0.01)
+
+        // Explicit chapter selection only resumes audio offset if it matches the saved chapter.
+        let jumped = NovelWebDetailView.mediaResumeState(
+            chapters: tocA,
+            shelfBook: bookA,
+            progress: store.progress[bookA.id],
+            requestedChapter: 5
+        )
+        XCTAssertEqual(jumped.startIndex, 5)
+        XCTAssertEqual(jumped.startPositionSec, 0, accuracy: 0.01)
+
+        // Source transfer on an audiobook preserves audioPositionSec alongside the matched chapter.
+        store.transferProgress(from: bookA, to: bookB)
+        XCTAssertEqual(store.progress[bookB.id]?.chapter, 4)
+        XCTAssertEqual(store.progress[bookB.id]?.audioPositionSec ?? 0, 150, accuracy: 0.01)
+    }
 }

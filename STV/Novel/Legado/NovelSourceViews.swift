@@ -1056,6 +1056,19 @@ struct NovelWebDetailView: View {
     private var item: LegadoSearchItem { allItems[min(pick, allItems.count - 1)] }
     private var source: LegadoSource? { LegadoSourceStore.shared.source(item.sourceURL) }
     private var onShelf: NovelBook? { store.webBook(source: item.sourceURL, url: item.bookURL) }
+    private var shelfSourceBook: NovelBook? {
+        if let onShelf { return onShelf }
+        if let resumeFrom { return resumeFrom }
+        let matches = allItems.lazy.compactMap { store.webBook(source: $0.sourceURL, url: $0.bookURL) }
+        return matches.first(where: { store.progress[$0.id] != nil }) ?? matches.first
+    }
+    private var progressBook: NovelBook? {
+        if let onShelf, store.progress[onShelf.id] != nil { return onShelf }
+        if let resumeFrom, store.progress[resumeFrom.id] != nil { return resumeFrom }
+        return allItems.lazy
+            .compactMap { store.webBook(source: $0.sourceURL, url: $0.bookURL) }
+            .first(where: { store.progress[$0.id] != nil })
+    }
 
     @Environment(\.dismiss) private var dismiss
     private var title: String { info?.name.novelNonEmpty ?? item.name }
@@ -1069,11 +1082,27 @@ struct NovelWebDetailView: View {
     private var canOpen: Bool { chapterCount > 0 }
     private var isMedia: Bool { source?.isMedia == true }
     private var readLabel: String {
-        switch source?.bookSourceType {
-        case 1: "开始收听"
-        case 4: "开始观看"
-        default: "开始阅读"
+        Self.actionLabel(bookSourceType: source?.bookSourceType, hasProgress: progressBook != nil)
+    }
+
+    static func actionLabel(bookSourceType: Int?, hasProgress: Bool) -> String {
+        switch bookSourceType {
+        case 1: return hasProgress ? "继续收听" : "开始收听"
+        case 4: return hasProgress ? "继续观看" : "开始观看"
+        default: return hasProgress ? "继续阅读" : "开始阅读"
         }
+    }
+
+    static func mediaResumeState(
+        chapters: [LegadoChapter],
+        shelfBook: NovelBook?,
+        progress: NovelProgress?,
+        requestedChapter: Int?
+    ) -> (chapters: [LegadoChapter], startIndex: Int, startPositionSec: Double) {
+        let resolvedChapters = chapters.isEmpty ? (shelfBook?.legadoChapters ?? []) : chapters
+        let startIndex = requestedChapter ?? (progress?.chapter ?? 0)
+        let resumeSec = (progress?.chapter == startIndex) ? (progress?.audioPositionSec ?? 0) : 0
+        return (resolvedChapters, startIndex, resumeSec)
     }
     private var tags: [String] {
         var result: [String] = []
@@ -1250,20 +1279,25 @@ struct NovelWebDetailView: View {
         .sheet(isPresented: $choosingSource) { sourceSheet }
         .fullScreenCover(isPresented: $showingMedia) {
             if let source {
-                let saved = onShelf.flatMap { store.progress[$0.id] }
-                let resumeSec = (saved?.chapter == mediaChapter) ? (saved?.audioPositionSec ?? 0) : 0
+                let targetBook = onShelf
+                let state = Self.mediaResumeState(
+                    chapters: toc ?? [],
+                    shelfBook: targetBook,
+                    progress: targetBook.flatMap { store.progress[$0.id] },
+                    requestedChapter: mediaChapter
+                )
                 NovelMediaPlayer(
                     source: source,
-                    chapters: toc ?? [],
-                    startIndex: mediaChapter,
+                    chapters: state.chapters,
+                    startIndex: state.startIndex,
                     book: [
                         "cover": info?.cover.novelNonEmpty ?? item.cover,
                         "name": info?.name.isEmpty == false ? info!.name : item.name,
                         "author": info?.author.isEmpty == false ? info!.author : item.author,
                         "bookUrl": item.bookURL,
                     ],
-                    shelfBook: onShelf,
-                    startPositionSec: resumeSec
+                    shelfBook: targetBook,
+                    startPositionSec: state.startPositionSec
                 )
             }
         }
@@ -1502,17 +1536,18 @@ struct NovelWebDetailView: View {
 
     private func read(open: Bool, chapter: Int? = nil) {
         if let saved = onShelf, let toc, !toc.isEmpty, saved.chapterURLs != toc.map(\.url) { store.updateToc(saved, toc) }
+        let priorShelf = shelfSourceBook
         let b = onShelf ?? store.addWeb(item, info: info, toc: toc ?? [])
         if source?.isMedia == true {
             if open {
-                if let old = resumeFrom, old.id != b.id { store.transferProgress(from: old, to: b) }
+                if let old = priorShelf, old.id != b.id { store.transferProgress(from: old, to: b) }
                 mediaChapter = chapter ?? (store.progress[b.id]?.chapter ?? 0)
                 showingMedia = true
             }
             return
         }
         if open {
-            if let old = resumeFrom, old.id != b.id { store.transferProgress(from: old, to: b) }
+            if let old = priorShelf, old.id != b.id { store.transferProgress(from: old, to: b) }
             if let chapter, b.chapters.indices.contains(chapter) { store.record(b, chapter: chapter, offset: 0) }
             if let onRead { onRead(b) } else { reading = b }
         }

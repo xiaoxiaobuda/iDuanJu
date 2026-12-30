@@ -501,7 +501,14 @@ struct PluginNovelDetailView: View {
     private var provider: JSNovelProvider { JSNovelProvider(pluginID: pluginID) }
     private var supportsListen: Bool { supportsAudio && provider.supports("audioPlay") && !chapters.isEmpty }
     private var onShelf: NovelBook? { store.webBook(source: PluginNovelSource.key(pluginID), url: item.id) }
+    private var listenLabel: String {
+        Self.listenActionLabel(hasProgress: onShelf.flatMap { store.progress[$0.id] } != nil)
+    }
     private var pluginName: String { PluginStore.snapshot(pluginID)?.manifest.name ?? "插件" }
+
+    static func listenActionLabel(hasProgress: Bool) -> String {
+        hasProgress ? "继续收听" : "听书"
+    }
 
     var body: some View {
         ScrollView {
@@ -608,7 +615,7 @@ struct PluginNovelDetailView: View {
                 Button {
                     DS.tick()
                     addAndListen()
-                } label: { MiniButtonLabel(title: "听书") }
+                } label: { MiniButtonLabel(title: listenLabel) }
                     .buttonStyle(PressScale())
                     .disabled(loading || chapters.isEmpty)
                     .accessibilityIdentifier("novel.plugin.listen")
