@@ -25,8 +25,8 @@ android {
         applicationId = "app.iduanju"
         minSdk = MIN_SDK_VERSION
         targetSdk = 35
-        versionCode = 139
-        versionName = "1.0.39-android"
+        versionCode = providers.gradleProperty("idj.versionCode").orNull?.toIntOrNull() ?: 139
+        versionName = providers.gradleProperty("idj.versionName").orNull?.takeIf { it.isNotBlank() } ?: "1.0.39-android"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val localKeystore = rootProject.file("../local-plugins/iduanju-local.jks")

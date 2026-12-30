@@ -29,6 +29,8 @@ object BottomTabPrefs {
     const val KEY_TOOLS = "tools"
     const val KEY_PROFILE = "profile"
     const val MAX_LABEL_LENGTH = 12
+    /** 底部导航栏折叠阈值：可见功能超过该数量时折叠，左右滑动展开完整菜单。 */
+    const val MAX_COLLAPSED_TABS = 4
 
     val DEFAULT_ORDER: List<String> = listOf(KEY_HOME, KEY_DISCOVER, KEY_MUSIC, KEY_NOVEL, KEY_RSS, KEY_TOOLS, KEY_PROFILE)
     val DEFAULT_LABELS: Map<String, String> = mapOf(
@@ -64,26 +66,60 @@ object BottomTabPrefs {
         else -> null
     }
 
-    fun orderedKeys(savedOrder: List<String>, showMusic: Boolean, showNovel: Boolean, showRss: Boolean = false, showTools: Boolean = false): List<String> {
+    fun orderedKeys(
+        savedOrder: List<String>,
+        showMusic: Boolean,
+        showNovel: Boolean,
+        showRss: Boolean = false,
+        showTools: Boolean = false,
+        showHome: Boolean = true,
+        showDiscover: Boolean = true,
+        showProfile: Boolean = true,
+    ): List<String> {
         val visible = buildList {
-            add(KEY_HOME)
-            add(KEY_DISCOVER)
+            if (showHome) add(KEY_HOME)
+            if (showDiscover) add(KEY_DISCOVER)
             if (showMusic) add(KEY_MUSIC)
             if (showNovel) add(KEY_NOVEL)
             if (showRss) add(KEY_RSS)
             if (showTools) add(KEY_TOOLS)
-            add(KEY_PROFILE)
+            if (showProfile) add(KEY_PROFILE)
         }
-        if (savedOrder.isEmpty()) return visible
-        val visibleSet = visible.toHashSet()
-        val out = ArrayList<String>(visible.size)
+        // 至少保留一个底部功能，避免全部隐藏后无法导航。
+        val safeVisible = visible.ifEmpty { listOf(KEY_HOME) }
+        if (savedOrder.isEmpty()) return safeVisible
+        val visibleSet = safeVisible.toHashSet()
+        val out = ArrayList<String>(safeVisible.size)
         for (raw in savedOrder) {
             val k = raw.trim()
             if (k in visibleSet && k !in out) out.add(k)
         }
-        for (k in visible) {
+        for (k in safeVisible) {
             if (k !in out) out.add(k)
         }
+        return out
+    }
+
+    /**
+     * 折叠态下底部栏显示的槽位（对应 [items] 下标）：不超过 [max] 个时全部显示；
+     * 超过时固定展示前 max-1 个，第 max 个槽位留给当前选中项（选中项在前 max-1 个内时显示第 max 个功能）。
+     */
+    fun collapsedIndices(count: Int, selected: Int, max: Int = MAX_COLLAPSED_TABS): List<Int> {
+        if (count <= 0) return emptyList()
+        if (count <= max) return (0 until count).toList()
+        val head = (0 until max - 1).toList()
+        val last = if (selected in head) max - 1 else selected.coerceIn(max - 1, count - 1)
+        return head + last
+    }
+
+    /** 全部已知功能键按保存的顺序排列，未出现的键按默认顺序补齐（用于设置页排序列表）。 */
+    fun allKeysInOrder(savedOrder: List<String>): List<String> {
+        val out = ArrayList<String>(DEFAULT_ORDER.size)
+        for (raw in savedOrder) {
+            val k = raw.trim()
+            if (k in DEFAULT_ORDER && k !in out) out.add(k)
+        }
+        for (k in DEFAULT_ORDER) if (k !in out) out.add(k)
         return out
     }
 
@@ -151,6 +187,12 @@ class SettingsStore(ctx: Context) {
     var showRssTab by mutableStateOf(sp.getBoolean("stv.home.showRss", true))
         private set
     var showToolsTab by mutableStateOf(sp.getBoolean("stv.home.showTools", true))
+        private set
+    var showHomeTab by mutableStateOf(sp.getBoolean("stv.home.showHome", true))
+        private set
+    var showDiscoverTab by mutableStateOf(sp.getBoolean("stv.home.showDiscover", true))
+        private set
+    var showProfileTab by mutableStateOf(sp.getBoolean("stv.home.showProfile", true))
         private set
     var autoRefreshSubscriptions by mutableStateOf(sp.getBoolean(KEY_AUTO_REFRESH_SUBS, true))
         private set
@@ -254,13 +296,94 @@ class SettingsStore(ctx: Context) {
     fun updateShowMusicTab(on: Boolean) { showMusicTab = on; sp.edit().putBoolean("stv.home.showMusic", on).apply() }
     fun updateShowRssTab(on: Boolean) { showRssTab = on; sp.edit().putBoolean("stv.home.showRss", on).apply() }
     fun updateShowToolsTab(on: Boolean) { showToolsTab = on; sp.edit().putBoolean("stv.home.showTools", on).apply() }
+    fun updateShowHomeTab(on: Boolean) { showHomeTab = on; sp.edit().putBoolean("stv.home.showHome", on).apply() }
+    fun updateShowDiscoverTab(on: Boolean) { showDiscoverTab = on; sp.edit().putBoolean("stv.home.showDiscover", on).apply() }
+    fun updateShowProfileTab(on: Boolean) { showProfileTab = on; sp.edit().putBoolean("stv.home.showProfile", on).apply() }
     fun updateAutoRefreshSubscriptions(on: Boolean) {
         autoRefreshSubscriptions = on
         sp.edit().putBoolean(KEY_AUTO_REFRESH_SUBS, on).apply()
     }
 
-    fun orderedBottomTabKeys(showMusic: Boolean = showMusicTab, showNovel: Boolean = showNovelTab, showRss: Boolean = showRssTab, showTools: Boolean = showToolsTab): List<String> =
-        BottomTabPrefs.orderedKeys(bottomTabOrder, showMusic, showNovel, showRss, showTools)
+    fun orderedBottomTabKeys(
+        showMusic: Boolean = showMusicTab,
+        showNovel: Boolean = showNovelTab,
+        showRss: Boolean = showRssTab,
+        showTools: Boolean = showToolsTab,
+        showHome: Boolean = showHomeTab,
+        showDiscover: Boolean = showDiscoverTab,
+        showProfile: Boolean = showProfileTab,
+    ): List<String> =
+        BottomTabPrefs.orderedKeys(bottomTabOrder, showMusic, showNovel, showRss, showTools, showHome, showDiscover, showProfile)
+
+    /** 全部功能键按当前排序排列（包含已隐藏的功能），供底部导航设置页使用。 */
+    fun allBottomTabKeys(): List<String> = BottomTabPrefs.allKeysInOrder(bottomTabOrder)
+
+    fun bottomTabVisible(key: String): Boolean = when (key) {
+        BottomTabPrefs.KEY_HOME -> showHomeTab
+        BottomTabPrefs.KEY_DISCOVER -> showDiscoverTab
+        BottomTabPrefs.KEY_MUSIC -> showMusicTab
+        BottomTabPrefs.KEY_NOVEL -> showNovelTab
+        BottomTabPrefs.KEY_RSS -> showRssTab
+        BottomTabPrefs.KEY_TOOLS -> showToolsTab
+        BottomTabPrefs.KEY_PROFILE -> showProfileTab
+        else -> false
+    }
+
+    /** 增删底部功能开关；返回 false 表示这是最后一个可见功能，不允许再隐藏。 */
+    fun setBottomTabVisible(key: String, visible: Boolean): Boolean {
+        if (visible) {
+            when (key) {
+                BottomTabPrefs.KEY_HOME -> updateShowHomeTab(true)
+                BottomTabPrefs.KEY_DISCOVER -> updateShowDiscoverTab(true)
+                BottomTabPrefs.KEY_MUSIC -> updateShowMusicTab(true)
+                BottomTabPrefs.KEY_NOVEL -> updateShowNovelTab(true)
+                BottomTabPrefs.KEY_RSS -> updateShowRssTab(true)
+                BottomTabPrefs.KEY_TOOLS -> updateShowToolsTab(true)
+                BottomTabPrefs.KEY_PROFILE -> updateShowProfileTab(true)
+                else -> return false
+            }
+            return true
+        }
+        if (key !in BottomTabPrefs.DEFAULT_ORDER) return false
+        if (bottomTabVisible(key) && orderedBottomTabKeys().size <= 1) return false
+        when (key) {
+            BottomTabPrefs.KEY_HOME -> updateShowHomeTab(false)
+            BottomTabPrefs.KEY_DISCOVER -> updateShowDiscoverTab(false)
+            BottomTabPrefs.KEY_MUSIC -> updateShowMusicTab(false)
+            BottomTabPrefs.KEY_NOVEL -> updateShowNovelTab(false)
+            BottomTabPrefs.KEY_RSS -> updateShowRssTab(false)
+            BottomTabPrefs.KEY_TOOLS -> updateShowToolsTab(false)
+            BottomTabPrefs.KEY_PROFILE -> updateShowProfileTab(false)
+        }
+        return true
+    }
+
+    /** 一键套用快捷排序预设：按 [visibleKeys] 顺序显示这些功能，其余功能隐藏。 */
+    fun applyBottomTabPreset(visibleKeys: List<String>) {
+        val set = visibleKeys.filter { it in BottomTabPrefs.DEFAULT_ORDER }.toSet()
+        if (set.isEmpty()) return
+        updateShowHomeTab(BottomTabPrefs.KEY_HOME in set)
+        updateShowDiscoverTab(BottomTabPrefs.KEY_DISCOVER in set)
+        updateShowMusicTab(BottomTabPrefs.KEY_MUSIC in set)
+        updateShowNovelTab(BottomTabPrefs.KEY_NOVEL in set)
+        updateShowRssTab(BottomTabPrefs.KEY_RSS in set)
+        updateShowToolsTab(BottomTabPrefs.KEY_TOOLS in set)
+        updateShowProfileTab(BottomTabPrefs.KEY_PROFILE in set)
+        val ordered = visibleKeys.filter { it in set }.distinct() + BottomTabPrefs.DEFAULT_ORDER.filter { it !in set }
+        setBottomTabOrder(ordered)
+    }
+
+    /** 恢复全部功能显示与默认排序。 */
+    fun resetBottomNavToDefault() {
+        updateShowHomeTab(true)
+        updateShowDiscoverTab(true)
+        updateShowMusicTab(true)
+        updateShowNovelTab(true)
+        updateShowRssTab(true)
+        updateShowToolsTab(true)
+        updateShowProfileTab(true)
+        resetBottomTabs()
+    }
 
     fun bottomTabDisplayLabel(key: String, defaultLabel: String = BottomTabPrefs.DEFAULT_LABELS[key] ?: key): String =
         BottomTabPrefs.displayLabel(bottomTabLabels, key, defaultLabel)

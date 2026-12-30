@@ -261,6 +261,13 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
             RowDivider()
             LinkRow("开源许可", ProfileIcons.license) { go("licenses") }
             RowDivider()
+            LinkRow(
+                "底部导航栏",
+                ProfileIcons.nav,
+                sub = "增删功能开关、拖拽排序；超过 4 个自动折叠，左右滑动展开",
+                trailing = "${ia.settings.orderedBottomTabKeys().size} 个",
+            ) { go("bottom-nav") }
+            RowDivider()
             val up = ia.updater
             LinkRow("检查更新", ProfileIcons.update, trailing = if (up.checking) "检查中…" else up.currentVersion.joinToString(".")) {
                 scope.launch { up.manualCheck()?.let(notify) }

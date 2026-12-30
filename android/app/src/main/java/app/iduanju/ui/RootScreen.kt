@@ -14,10 +14,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
@@ -140,10 +144,13 @@ fun RootScreen(initialRoute: String? = null) {
     val showNovelTab = settings.showNovelTab
     val showRssTab = settings.showRssTab
     val showToolsTab = settings.showToolsTab
+    val showHomeTab = settings.showHomeTab
+    val showDiscoverTab = settings.showDiscoverTab
+    val showProfileTab = settings.showProfileTab
     val bottomTabOrder = settings.bottomTabOrder
     val bottomTabLabels = settings.bottomTabLabels
-    val tabKeys = remember(bottomTabOrder, showMusicTab, showNovelTab, showRssTab, showToolsTab) {
-        settings.orderedBottomTabKeys(showMusicTab, showNovelTab, showRssTab, showToolsTab)
+    val tabKeys = remember(bottomTabOrder, showMusicTab, showNovelTab, showRssTab, showToolsTab, showHomeTab, showDiscoverTab, showProfileTab) {
+        settings.orderedBottomTabKeys(showMusicTab, showNovelTab, showRssTab, showToolsTab, showHomeTab, showDiscoverTab, showProfileTab)
     }
     val tabRoutes = remember(tabKeys) {
         tabKeys.mapNotNull { app.iduanju.data.BottomTabPrefs.routeForKey(it) }
@@ -152,21 +159,26 @@ fun RootScreen(initialRoute: String? = null) {
     val homeTabIndex = tabRoutes.indexOf("home").coerceAtLeast(0)
     var tab by remember { mutableIntStateOf(homeTabIndex) }
     var novelImmersive by remember { mutableStateOf(false) }
+    // 可见功能超过 4 个时底部栏折叠，左右滑动（或点展开角标）展开完整功能菜单。
+    var dockExpanded by remember { mutableStateOf(false) }
     val back = nav.currentBackStackEntryAsState().value
     val route = back?.destination?.route ?: "home"
     val activeTab = tabRoutes.indexOf(route).takeIf { it >= 0 } ?: tab.coerceIn(0, (tabRoutes.size - 1).coerceAtLeast(0))
     LaunchedEffect(activeTab) { tab = activeTab }
-    LaunchedEffect(showMusicTab, showNovelTab, showRssTab, showToolsTab) {
+    LaunchedEffect(tabKeys.size) {
+        if (tabKeys.size <= app.iduanju.data.BottomTabPrefs.MAX_COLLAPSED_TABS) dockExpanded = false
+    }
+    LaunchedEffect(tabKeys) {
         val cur = nav.currentBackStackEntry?.destination?.route
-        if ((!showMusicTab && cur == "music") || (!showNovelTab && cur == "novel") ||
-            (!showRssTab && cur == "rss") || (!showToolsTab && cur == "tools")) {
-            nav.navigate("home") {
+        if (cur != null && cur in RootRoutes && cur !in tabRoutes) {
+            val target = tabRoutes.firstOrNull() ?: "home"
+            nav.navigate(target) {
                 popUpTo(nav.graph.id) { inclusive = true }
                 launchSingleTop = true
             }
         }
     }
-    val atRoot = route in tabRoutes
+    val atRoot = route in RootRoutes
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -444,6 +456,7 @@ fun RootScreen(initialRoute: String? = null) {
                         composable("sources") { app.iduanju.ui.profile.SourcesScreen(onBack = { nav.popBackStack() }) }
                         composable("plugins") { app.iduanju.ui.profile.PluginsScreen(onBack = { nav.popBackStack() }) }
                         composable("content-filter") { app.iduanju.ui.profile.ContentFilterScreen(onBack = { nav.popBackStack() }) }
+                        composable("bottom-nav") { app.iduanju.ui.profile.BottomNavSettingsScreen(onBack = { nav.popBackStack() }) }
                         composable("novel") { app.iduanju.novel.NovelScreen(onBack = { nav.popBackStack() }, embedded = showNovelTab, isRootTab = showNovelTab, onFullScreenChange = { novelImmersive = it }) }
                         composable("rss") {
                             app.iduanju.ui.rss.RssHomeScreen(
@@ -653,10 +666,12 @@ fun RootScreen(initialRoute: String? = null) {
                             enter = Motion.riseEnter(reduceMotion),
                             exit = Motion.riseExit(reduceMotion),
                         ) {
-                            SwipeableGlassTabBar(
+                            AdaptiveGlassTabBar(
                                 selected = tab,
                                 items = navItems,
                                 onSelect = onSelectTab,
+                                expanded = dockExpanded,
+                                onExpandedChange = { dockExpanded = it },
                             )
                         }
                     }
@@ -972,6 +987,281 @@ private fun SwipeableGlassTabBar(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 自适应底部导航栏：
+ * - 可见功能 ≤ 4：沿用原有的可滑动 Liquid Glass 底部栏；
+ * - 可见功能 > 4：折叠为 4 个槽位，左右滑动底部栏（或点右上角角标）展开为可横向滚动的完整功能菜单；
+ * - 展开态点选功能后自动收起，闲置 6 秒也会自动收起。
+ */
+@Composable
+private fun AdaptiveGlassTabBar(
+    selected: Int,
+    items: List<Pair<String, @Composable (Boolean) -> Unit>>,
+    onSelect: (Int) -> Unit,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+) {
+    val collapsible = items.size > app.iduanju.data.BottomTabPrefs.MAX_COLLAPSED_TABS
+    when {
+        !collapsible -> SwipeableGlassTabBar(selected = selected, items = items, onSelect = onSelect)
+        expanded -> ExpandedGlassTabBar(
+            selected = selected,
+            items = items,
+            onSelect = onSelect,
+            onCollapse = { onExpandedChange(false) },
+        )
+        else -> CollapsedGlassTabBar(
+            selected = selected,
+            items = items,
+            onSelect = onSelect,
+            onExpand = { onExpandedChange(true) },
+        )
+    }
+}
+
+/** 折叠态底部栏：4 个槽位 + 右上角展开角标，左右滑动任意方向即可展开完整菜单。 */
+@Composable
+private fun CollapsedGlassTabBar(
+    selected: Int,
+    items: List<Pair<String, @Composable (Boolean) -> Unit>>,
+    onSelect: (Int) -> Unit,
+    onExpand: () -> Unit,
+) {
+    val c = IdjThemeColors
+    val haptic = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
+    val count = items.size
+    val slots = remember(count, selected) { app.iduanju.data.BottomTabPrefs.collapsedIndices(count, selected) }
+    val activeSlot = slots.indexOf(selected).coerceAtLeast(0)
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestOnExpand by rememberUpdatedState(onExpand)
+    val slotPos by animateFloatAsState(
+        targetValue = activeSlot.toFloat(),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.82f, stiffness = 420f),
+        label = "collapsedDockMark",
+    )
+    val markColor = if (c.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.085f)
+    val markRim = remember(c.dark) {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = if (c.dark) 0.27f else 0.58f), Color.Transparent))
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val density = LocalDensity.current
+        BoxWithConstraints(
+            Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp)
+                .height(58.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val slotCount = slots.size.coerceAtLeast(1)
+            val innerWidth = (maxWidth - 10.dp).coerceAtLeast(1.dp)
+            val slotWidth = innerWidth / slotCount
+            val slotWidthPx = with(density) { slotWidth.toPx() }.coerceAtLeast(1f)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .ymDockSurface(DockPillShape, shadowElevation = 18.dp)
+                    .padding(5.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Box(
+                    Modifier
+                        .width(slotWidth)
+                        .height(48.dp)
+                        .graphicsLayer { translationX = slotPos * slotWidthPx }
+                        .clip(DockPillShape)
+                        .background(markColor)
+                        .border(0.5.dp, markRim, DockPillShape),
+                )
+            }
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .padding(5.dp)
+                    .pointerInput(slots, slotWidthPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var totalDx = 0f
+                            var totalDy = 0f
+                            var lastX = down.position.x
+                            var lastY = down.position.y
+                            var lifted = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                totalDx += change.position.x - lastX
+                                totalDy += change.position.y - lastY
+                                lastX = change.position.x
+                                lastY = change.position.y
+                                change.consume()
+                                if (!change.pressed) {
+                                    lifted = true
+                                    break
+                                }
+                            }
+                            if (!lifted) return@awaitEachGesture
+                            val threshold = 32.dp.toPx()
+                            if (abs(totalDx) > threshold && abs(totalDx) > abs(totalDy)) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnExpand()
+                            } else if (abs(totalDx) < threshold && abs(totalDy) < threshold) {
+                                val idx = (down.position.x / slotWidthPx).toInt().coerceIn(0, slots.lastIndex)
+                                val real = slots.getOrNull(idx) ?: return@awaitEachGesture
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnSelect(real)
+                            }
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                slots.forEachIndexed { i, realIdx ->
+                    val item = items.getOrNull(realIdx) ?: return@forEachIndexed
+                    val label = item.first
+                    val icon = item.second
+                    val on = realIdx == selected
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .focusable()
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Tab
+                                this.selected = on
+                                onClick(label = label) {
+                                    latestOnSelect(realIdx)
+                                    true
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            icon(on)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                label,
+                                color = if (on) c.accent else c.text.copy(alpha = 0.62f),
+                                fontSize = 10.sp,
+                                fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            // 展开角标：提示还有更多功能，可点击或左右滑动展开
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-8).dp, y = (-3).dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(c.accent)
+                    .clickable { latestOnExpand() }
+                    .semantics { onClick(label = "展开底部导航") { latestOnExpand(); true } },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.ChevronLeft, contentDescription = "展开底部导航", tint = Color.White, modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+/** 展开态底部栏：横向滚动的完整功能菜单，点选即切换并收起。 */
+@Composable
+private fun ExpandedGlassTabBar(
+    selected: Int,
+    items: List<Pair<String, @Composable (Boolean) -> Unit>>,
+    onSelect: (Int) -> Unit,
+    onCollapse: () -> Unit,
+) {
+    val c = IdjThemeColors
+    val haptic = LocalHapticFeedback.current
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val itemWidth = 66.dp
+    val itemWidthPx = with(density) { itemWidth.toPx() }
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestOnCollapse by rememberUpdatedState(onCollapse)
+    LaunchedEffect(selected) {
+        val target = ((selected - 1).coerceAtLeast(0) * itemWidthPx).toInt()
+        scroll.animateScrollTo(target.coerceAtMost(scroll.maxValue.coerceAtLeast(0)))
+    }
+    LaunchedEffect(items.size, selected) {
+        kotlinx.coroutines.delay(6000)
+        latestOnCollapse()
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier
+                .widthIn(max = 440.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp)
+                .ymDockSurface(DockPillShape, shadowElevation = 18.dp)
+                .padding(top = 6.dp, bottom = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scroll)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEachIndexed { i, item ->
+                    val label = item.first
+                    val icon = item.second
+                    val on = i == selected
+                    Column(
+                        Modifier
+                            .width(itemWidth)
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnSelect(i)
+                                latestOnCollapse()
+                            }
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Tab
+                                this.selected = on
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        icon(on)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            label,
+                            color = if (on) c.accent else c.text.copy(alpha = 0.72f),
+                            fontSize = 10.sp,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                        )
+                    }
+                }
+            }
+            Text(
+                "收起",
+                color = c.secondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .padding(top = 1.dp, bottom = 2.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .clickable { latestOnCollapse() }
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+            )
         }
     }
 }

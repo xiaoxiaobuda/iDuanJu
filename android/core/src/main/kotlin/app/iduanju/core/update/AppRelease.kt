@@ -18,10 +18,15 @@ data class AppRelease(
     val htmlUrl: String,
     val publishedAt: String = "",
 ) {
-    val versionName get() = version.joinToString(".")
+    val versionName: String
+        get() = if (version.size >= 4) {
+            "${version.take(3).joinToString(".")}-custom.${version.drop(3).joinToString(".")}"
+        } else {
+            version.joinToString(".")
+        }
 
     companion object {
-        const val REPO = "my-name-is-alan/iDuanJu"
+        const val REPO = "xiaoxiaobuda/iDuanJu"
         const val API = "https://api.github.com/repos/$REPO/releases?per_page=30"
         val MIRROR_PRESETS = listOf("https://gh-proxy.com/", "https://ghfast.top/")
         private val GITHUB_HOSTS = setOf(
@@ -64,10 +69,16 @@ data class AppRelease(
         fun mirrorHost(mirrorPrefix: String?): String =
             mirrorPrefix?.toHttpUrlOrNull()?.host.orEmpty()
 
-        /** "v1.5.4-android" / "1.5.4-android" / "1.5.4" → [1, 5, 4]; null if there is no leading numeric version. */
+        /**
+         * "v1.5.4-android" / "1.5.4-android" / "1.5.4" → [1, 5, 4]；
+         * 自建分支构建 "v1.0.39-custom.12-android" / "1.0.39-custom.12" → [1, 0, 39, 12]（第 4 段为自建构建号，保证持续可升级）。
+         * null if there is no leading numeric version.
+         */
         fun parseVersion(s: String): List<Int>? {
-            val m = Regex("""^v?(\d+(?:\.\d+)*)""").find(s.trim()) ?: return null
-            return m.groupValues[1].split('.').map { it.toIntOrNull() ?: return null }
+            val m = Regex("""^v?(\d+(?:\.\d+)*)(?:-custom\.(\d+))?""").find(s.trim()) ?: return null
+            val base = m.groupValues[1].split('.').map { it.toIntOrNull() ?: return null }
+            val custom = m.groupValues.getOrNull(2)?.takeIf { it.isNotEmpty() }?.toIntOrNull() ?: return base
+            return base + custom
         }
 
         fun compare(a: List<Int>, b: List<Int>): Int {
