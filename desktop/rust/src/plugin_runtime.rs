@@ -1414,12 +1414,12 @@ pub async fn invoke_idj1(
                 (async function() {{
                   try {{
                     const mod = globalThis.__idj_mod;
-                    if (typeof mod.init === 'function') {{ await mod.init({{}}); }}
-                    const fn = mod[{method}];
+                    if (mod && typeof mod.init === 'function') {{ await mod.init({{}}); }}
+                    const fn = mod ? mod[{method}] : undefined;
                     if (typeof fn !== 'function') {{
                       throw host.error('E_UNSUPPORTED', '插件未实现 ' + {method});
                     }}
-                    const res = await fn({arg});
+                    const res = await fn.call(mod, {arg});
                     globalThis.__idj_out = JSON.stringify(res === undefined ? null : res);
                   }} catch (e) {{
                     globalThis.__idj_fail = JSON.stringify({{

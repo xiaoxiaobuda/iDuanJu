@@ -1823,4 +1823,67 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(tmp);
     }
+
+    #[test]
+    fn plugin_methods_preserve_this_binding() {
+        let tmp = std::env::temp_dir().join(format!("idj_this_test_{}", uuid::Uuid::new_v4().simple()));
+        let eng = CoreEngine::init(tmp.clone()).unwrap();
+
+        let archive = json!({
+            "manifest": {
+                "schema": 1,
+                "id": "com.test.thisbind",
+                "name": "ThisBinding",
+                "version": "1.0.0",
+                "author": { "name": "QA" },
+                "type": "video",
+                "adult": false,
+                "minAppVersion": "1.5",
+                "entry": "main.js",
+                "permissions": { "http": ["example.com"] },
+                "capabilities": ["home", "category", "search", "detail", "play"]
+            },
+            "files": {
+                "main.js": r#"
+                    export default {
+                      tag: 'bound',
+                      init() {
+                        this.initialized = true;
+                      },
+                      async home() {
+                        return await this['category']({ id: 'hot', page: 1 });
+                      },
+                      async category(arg) {
+                        const prefix = this.initialized ? this.tag : 'broken';
+                        return {
+                          categories: [{ id: arg.id, name: '热门' }],
+                          items: [{ id: '1', title: prefix + ':' + arg.id }]
+                        };
+                      },
+                      async search(arg) {
+                        return await this.category({ id: arg.keyword, page: 1 });
+                      },
+                      async detail() { return {}; },
+                      async play() { return { streams: [] }; }
+                    };
+                "#
+            }
+        });
+
+        let install = eng.invoke("plugin.install_text", json!({ "text": archive.to_string() }));
+        assert!(install.ok, "install failed: {:?}", install.error);
+
+        let home = eng.invoke("plugin.home", json!({ "pluginId": "com.test.thisbind" }));
+        assert!(home.ok, "home failed: {:?}", home.error);
+        assert_eq!(home.data.unwrap()["items"][0]["title"], "bound:hot");
+
+        let search = eng.invoke(
+            "plugin.search",
+            json!({ "pluginId": "com.test.thisbind", "keyword": "sci-fi", "page": 1 }),
+        );
+        assert!(search.ok, "search failed: {:?}", search.error);
+        assert_eq!(search.data.unwrap()["items"][0]["title"], "bound:sci-fi");
+
+        let _ = std::fs::remove_dir_all(tmp);
+    }
 }
