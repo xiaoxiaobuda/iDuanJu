@@ -994,7 +994,7 @@ private fun SwipeableGlassTabBar(
 /**
  * 自适应底部导航栏：
  * - 可见功能 ≤ 4：沿用原有的可滑动 Liquid Glass 底部栏；
- * - 可见功能 > 4：折叠为 4 个槽位，左右滑动底部栏（或点右上角角标）展开为可横向滚动的完整功能菜单；
+ * - 可见功能 > 4：折叠为 4 个槽位，左右滑动底部栏直接快速切换相邻功能（不展开），点右上角角标才展开完整菜单；
  * - 展开态点选功能后自动收起，闲置 6 秒也会自动收起。
  */
 @Composable
@@ -1023,7 +1023,7 @@ private fun AdaptiveGlassTabBar(
     }
 }
 
-/** 折叠态底部栏：4 个槽位 + 右上角展开角标，左右滑动任意方向即可展开完整菜单。 */
+/** 折叠态底部栏：4 个槽位 + 右上角展开角标；左右滑动直接快速切换相邻功能，点角标才展开完整菜单。 */
 @Composable
 private fun CollapsedGlassTabBar(
     selected: Int,
@@ -1083,7 +1083,7 @@ private fun CollapsedGlassTabBar(
                 Modifier
                     .fillMaxSize()
                     .padding(5.dp)
-                    .pointerInput(slots, slotWidthPx) {
+                    .pointerInput(slots, slotWidthPx, selected, count) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             var totalDx = 0f
@@ -1105,10 +1105,15 @@ private fun CollapsedGlassTabBar(
                                 }
                             }
                             if (!lifted) return@awaitEachGesture
-                            val threshold = 32.dp.toPx()
+                            val threshold = 28.dp.toPx()
                             if (abs(totalDx) > threshold && abs(totalDx) > abs(totalDy)) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                latestOnExpand()
+                                // 左滑切到下一个功能，右滑切到上一个功能：不展开，直接切换。
+                                val delta = if (totalDx < 0f) 1 else -1
+                                val next = (selected + delta).coerceIn(0, count - 1)
+                                if (next != selected) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestOnSelect(next)
+                                }
                             } else if (abs(totalDx) < threshold && abs(totalDy) < threshold) {
                                 val idx = (down.position.x / slotWidthPx).toInt().coerceIn(0, slots.lastIndex)
                                 val real = slots.getOrNull(idx) ?: return@awaitEachGesture

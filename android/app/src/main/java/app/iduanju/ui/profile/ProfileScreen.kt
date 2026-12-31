@@ -264,7 +264,7 @@ fun ProfileScreen(onOpenDetail: (String) -> Unit = {}) {
             LinkRow(
                 "底部导航栏",
                 ProfileIcons.nav,
-                sub = "增删功能开关、拖拽排序；超过 4 个自动折叠，左右滑动展开",
+                sub = "增删功能开关、拖拽排序；超过 4 个自动折叠，左右滑动快速切换、点角标展开",
                 trailing = "${ia.settings.orderedBottomTabKeys().size} 个",
             ) { go("bottom-nav") }
             RowDivider()

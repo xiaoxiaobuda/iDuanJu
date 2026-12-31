@@ -707,37 +707,61 @@ private fun ChannelWorkbenchBody(
                     }
                 }
                 GlassTextButton(
-                    "自定义导航名称", Modifier.fillMaxWidth().testTag("customize_navigation_names"),
+                    "自定义导航栏（增删 / 改名）", Modifier.fillMaxWidth().testTag("customize_navigation_names"),
                     icon = Icons.Outlined.Edit,
-                ) { namingKey = BottomTabPrefs.KEY_RSS }
+                ) { namingKey = settings.orderedBottomTabKeys().firstOrNull() ?: BottomTabPrefs.KEY_HOME }
             }
         }
     }
     namingKey?.let { selectedKey ->
         var draft by remember(selectedKey) { mutableStateOf(settings.bottomTabDisplayLabel(selectedKey)) }
-        GlassDialog(onDismissRequest = { namingKey = null }, title = "自定义导航名称") {
-            Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                BottomTabPrefs.DEFAULT_ORDER.forEach { key ->
+        val navOrder = settings.allBottomTabKeys()
+        val navVisibleCount = settings.orderedBottomTabKeys().size
+        GlassDialog(onDismissRequest = { namingKey = null }, title = "自定义导航栏") {
+            Text(
+                "开启开关即可把功能添加到导航栏，关闭即移除；点选一行后可在下方修改名称。",
+                color = c.secondary, fontSize = 12.sp, lineHeight = 17.sp,
+            )
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                navOrder.forEach { key ->
+                    val added = settings.bottomTabVisible(key)
+                    val isSel = key == selectedKey
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
                             settings.setBottomTabLabel(selectedKey, draft)
                             namingKey = key
-                        }.background(if (key == selectedKey) c.accentSoft else Color.Transparent)
-                            .testTag("nav_name_$key").padding(horizontal = 12.dp, vertical = 10.dp),
+                        }.background(if (isSel) c.accentSoft else Color.Transparent)
+                            .testTag("nav_name_$key").padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(settings.bottomTabDisplayLabel(key), Modifier.weight(1f), color = if (key == selectedKey) c.accent else c.text)
-                        if (key == selectedKey) Icon(Icons.Rounded.Check, null, tint = c.accent, modifier = Modifier.size(18.dp))
+                        Text(
+                            settings.bottomTabDisplayLabel(key),
+                            Modifier.weight(1f),
+                            color = if (isSel) c.accent else if (added) c.text else c.tertiary,
+                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        if (isSel) Icon(Icons.Rounded.Check, null, tint = c.accent, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        GlassSwitch(
+                            checked = added,
+                            onCheckedChange = { on ->
+                                if (!settings.setBottomTabVisible(key, on)) {
+                                    GlassToast.show("至少保留一个底部功能", long = false)
+                                }
+                            },
+                            enabled = !(added && navVisibleCount <= 1),
+                        )
                     }
                 }
             }
             GlassTextField(
-                draft, { draft = it }, Modifier.fillMaxWidth().padding(top = 14.dp).testTag("nav_name_input"),
+                draft, { draft = it }, Modifier.fillMaxWidth().padding(top = 12.dp).testTag("nav_name_input"),
                 label = "短标签名称", placeholder = "建议 2–4 字，最多 12 字", singleLine = true,
             )
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassTextButton("恢复默认", Modifier.weight(1f)) {
-                    settings.setBottomTabLabel(selectedKey, null)
+                    settings.resetBottomNavToDefault()
                     namingKey = null
                 }
                 GlassTextButton("保存", Modifier.weight(1f)) {

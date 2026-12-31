@@ -152,7 +152,7 @@ fun BottomNavSettingsScreen(onBack: () -> Unit) {
     }
 
     SettingsPage(title = "底部导航栏", onBack = onBack) {
-        Note("开启的功能会按下面的顺序显示在底部导航栏；可见功能超过 ${BottomTabPrefs.MAX_COLLAPSED_TABS} 个时自动折叠，左右滑动底部栏（或点右上角箭头）即可展开完整功能菜单。")
+        Note("开启的功能会按下面的顺序显示在底部导航栏；可见功能超过 ${BottomTabPrefs.MAX_COLLAPSED_TABS} 个时自动折叠为 4 个槽位，左右滑动底部栏可直接快速切换相邻功能，点右上角箭头才展开完整功能菜单。")
 
         Group("快捷排序", footer = "一键套用常用布局，套用后仍可拖动或用 ↑ ↓ 微调。") {
             TAB_PRESETS.forEachIndexed { i, preset ->
