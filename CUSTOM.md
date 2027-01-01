@@ -22,7 +22,8 @@
 ## 3. 自动同步上游 + 自动打包 APK
 工作流：`.github/workflows/custom-sync-build.yml`
 
-- **触发**：每 6 小时定时、手动 `workflow_dispatch`、推送到 `main`。
+- **触发**：每 6 小时定时、推送到 `main`（仅做同步检查）、手动 `workflow_dispatch`（强制构建）。
+- **按需构建**：仅当上游有新提交被合并进来（`merged=true`）或手动触发时才构建 APK 并发布 Release；上游无更新时只同步检查，跳过构建。
 - **同步上游**：`git fetch upstream main` 后执行 `git merge -X ours upstream/main`（冲突时保留本仓库改动，上游其它更新正常合入），并推送回 `main`。
 - **构建**：`./gradlew :app:assembleRelease -Pidj.versionName=... -Pidj.versionCode=...`（版本号由工作流按上游基线 + 运行号自动生成）。
 - **发布**：创建 GitHub Release（标签 `v<版本>-android`）并上传 `iDuanJu-<版本>-android.apk` 与 `SHA256SUMS.txt`，App 内「检查更新」会直接读取本仓库 Releases。
