@@ -163,8 +163,8 @@ struct RootTabView: View {
             let rootBg = STVTheme.bg
             let playerExpanded = musicPlayer.showFullPlayer
             let clampedDrag = min(max(musicDragProgress, 0), 1)
-            let rootScale: CGFloat = (!playerExpanded || reduceMotion) ? 1.0 : (0.94 + 0.06 * clampedDrag)
-            let rootCorner: CGFloat = (!playerExpanded || reduceMotion) ? 0 : (18 * (1 - clampedDrag))
+            // Keep `TabView` unscaled and unclipped: applying `.scaleEffect` / `.clipShape` directly on
+            // iOS 26+ `UITabBarController` collapses child top safe-area insets after dismissing the overlay.
             let rootDim: Double = playerExpanded ? (0.30 * Double(1 - clampedDrag)) : 0
             ZStack {
                 ZStack(alignment: .leading) {
@@ -267,16 +267,14 @@ struct RootTabView: View {
                         .animation(DS.motion(DS.select, reduce: reduceMotion), value: showRail)
                     }
                 }
-                .clipShape(UnclippedOrRoundedShape(radius: rootCorner))
-                .scaleEffect(rootScale)
                 .overlay {
                     if rootDim > 0.001 {
                         Color.black.opacity(rootDim)
                             .ignoresSafeArea()
                             .allowsHitTesting(false)
+                            .animation(DS.motion(DS.continuityExpand, reduce: reduceMotion), value: playerExpanded)
                     }
                 }
-                .animation(DS.motion(DS.continuityExpand, reduce: reduceMotion), value: playerExpanded)
 
                 if playerExpanded {
                     MusicNowPlayingView(
@@ -301,6 +299,21 @@ struct RootTabView: View {
             Router.handler = { r in paths[tab].append(r) }
             #if DEBUG
             if ProcessInfo.processInfo.environment["STV_TD_OPEN"] == "1" { Router.push(.tdlib) }
+            if ProcessInfo.processInfo.environment["STV_SEED_MUSIC"] == "1" {
+                let t = MusicTrack(
+                    id: "ui-seed",
+                    source: .netease,
+                    sourceId: "1",
+                    title: "测试歌曲",
+                    artist: "测试歌手",
+                    album: "测试专辑",
+                    coverURL: "",
+                    durationSec: 200,
+                    qualityLabel: "FLAC",
+                    entitlement: .full
+                )
+                musicPlayer.debugSeedTrackForUITest(t, openFull: false)
+            }
             #endif
         }
         // Cold start: restore a saved TDLib login (no network login, nothing is sent).
@@ -524,20 +537,6 @@ private struct TabAccessoryPlacementMonitor<Content: View>: View {
     }
 }
 #endif
-
-private struct UnclippedOrRoundedShape: Shape {
-    var radius: CGFloat
-    var animatableData: CGFloat {
-        get { radius }
-        set { radius = newValue }
-    }
-    func path(in rect: CGRect) -> Path {
-        if radius > 0.5 {
-            return RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: rect)
-        }
-        return Path(rect.insetBy(dx: -10000, dy: -10000))
-    }
-}
 
 private struct Stack<V: View>: View {
     @Environment(\.colorScheme) private var colorScheme

@@ -101,6 +101,16 @@ final class MusicPlayerEngine: ObservableObject {
         immersiveHolders.insert(holderId)
     }
 
+    #if DEBUG
+    func debugSeedTrackForUITest(_ track: MusicTrack, openFull: Bool) {
+        queue = [track]
+        currentIndex = 0
+        currentTrack = track
+        miniBarDismissed = false
+        if openFull { showFullPlayer = true }
+    }
+    #endif
+
     func leaveImmersive(_ holderId: String) {
         immersiveHolders.remove(holderId)
     }

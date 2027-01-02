@@ -100,6 +100,7 @@ struct MusicMiniPlayerBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("music.miniBarTap")
 
             HStack(spacing: 2) {
                 Button { player.previousTrack() } label: {
@@ -719,6 +720,7 @@ struct MusicNowPlayingView: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 2)
+            .accessibilityIdentifier("music.dismissGrabber")
 
             if portraitPanel != .artwork {
                 // Coda compact 60x60 top track header when Lyrics or Queue is open
